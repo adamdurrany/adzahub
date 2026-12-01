@@ -14,8 +14,9 @@
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 
   <!-- Firebase App & Firestore SDKs -->
+ <!-- Firebase App & Realtime Database SDKs -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 
   <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -54,10 +55,11 @@
   <script type="text/babel">
     const { useState, useEffect, useMemo, useRef } = React;
 
-    // --- FIREBASE FIRESTORE SYNC BRIDGE ---
+// --- FIREBASE REALTIME DATABASE SYNC BRIDGE ---
     const firebaseConfig = {
       apiKey: "AIzaSyAK-IVIDA1te7_hKkWHij2XJszKbCnCQRw",
       authDomain: "adzaconstex-hub.firebaseapp.com",
+      databaseURL: "PASTE_URL_REALTIME_DATABASE_ANDA_DI_SINI",
       projectId: "adzaconstex-hub",
       storageBucket: "adzaconstex-hub.firebasestorage.app",
       messagingSenderId: "627044732424",
@@ -67,22 +69,22 @@
     if (!firebase.apps.length) {
       firebase.initializeApp(firebaseConfig);
     }
-    const firestore = firebase.firestore();
-    const docRef = firestore.collection('adza_constex').doc('hub_v1');
+    const rtdb = firebase.database();
+    const hubRef = rtdb.ref('adza_constex_hub');
     const LOCAL_CACHE_KEY = 'adza-constex-hub-cache-v1';
 
     const db = {
-      type: 'Firebase Cloud',
+      type: 'Firebase Live',
       async get() {
         try {
-          const snap = await docRef.get();
-          if (snap.exists && snap.data().payload) {
-            const parsed = JSON.parse(snap.data().payload);
-            localStorage.setItem(LOCAL_CACHE_KEY, snap.data().payload);
-            return parsed;
+          const snap = await hubRef.once('value');
+          const val = snap.val();
+          if (val && val.payload) {
+            localStorage.setItem(LOCAL_CACHE_KEY, val.payload);
+            return JSON.parse(val.payload);
           }
         } catch (err) {
-          console.error('Firebase read error, falling back to cache:', err);
+          console.error('RTDB read error, falling back to cache:', err);
         }
         try {
           const cached = localStorage.getItem(LOCAL_CACHE_KEY);
@@ -96,27 +98,27 @@
           localStorage.setItem(LOCAL_CACHE_KEY, serialized);
         } catch (e) {}
         try {
-          await docRef.set({
+          await hubRef.set({
             payload: serialized,
             updatedAt: Date.now()
           });
         } catch (err) {
-          console.error('Firebase write error:', err);
+          console.error('RTDB write error:', err);
         }
       },
       subscribe(cb) {
-        return docRef.onSnapshot((snap) => {
-          if (snap.exists && snap.data().payload) {
+        const listener = hubRef.on('value', (snap) => {
+          const val = snap.val();
+          if (val && val.payload) {
             try {
-              localStorage.setItem(LOCAL_CACHE_KEY, snap.data().payload);
-              cb(JSON.parse(snap.data().payload));
+              localStorage.setItem(LOCAL_CACHE_KEY, val.payload);
+              cb(JSON.parse(val.payload));
             } catch (e) {
-              console.error('Firebase parse error:', e);
+              console.error('RTDB parse error:', e);
             }
           }
-        }, (err) => {
-          console.error('Firebase snapshot listener error:', err);
         });
+        return () => hubRef.off('value', listener);
       }
     };
 
