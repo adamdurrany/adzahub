@@ -1,0 +1,2188 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adza Constex Hub — Operations, Content & Commission</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- React, ReactDOM & Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Firebase App & Firestore SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // --- FIREBASE FIRESTORE SYNC BRIDGE ---
+    const firebaseConfig = {
+      apiKey: "AIzaSyAK-IVIDA1te7_hKkWHij2XJszKbCnCQRw",
+      authDomain: "adzaconstex-hub.firebaseapp.com",
+      projectId: "adzaconstex-hub",
+      storageBucket: "adzaconstex-hub.firebasestorage.app",
+      messagingSenderId: "627044732424",
+      appId: "1:627044732424:web:9c32f9d29f825fb7efcbbd"
+    };
+
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    const firestore = firebase.firestore();
+    const docRef = firestore.collection('adza_constex').doc('hub_v1');
+    const LOCAL_CACHE_KEY = 'adza-constex-hub-cache-v1';
+
+    const db = {
+      type: 'Firebase Cloud',
+      async get() {
+        try {
+          const snap = await docRef.get();
+          if (snap.exists && snap.data().payload) {
+            const parsed = JSON.parse(snap.data().payload);
+            localStorage.setItem(LOCAL_CACHE_KEY, snap.data().payload);
+            return parsed;
+          }
+        } catch (err) {
+          console.error('Firebase read error, falling back to cache:', err);
+        }
+        try {
+          const cached = localStorage.getItem(LOCAL_CACHE_KEY);
+          if (cached) return JSON.parse(cached);
+        } catch (e) {}
+        return null;
+      },
+      async set(val) {
+        const serialized = JSON.stringify(val);
+        try {
+          localStorage.setItem(LOCAL_CACHE_KEY, serialized);
+        } catch (e) {}
+        try {
+          await docRef.set({
+            payload: serialized,
+            updatedAt: Date.now()
+          });
+        } catch (err) {
+          console.error('Firebase write error:', err);
+        }
+      },
+      subscribe(cb) {
+        return docRef.onSnapshot((snap) => {
+          if (snap.exists && snap.data().payload) {
+            try {
+              localStorage.setItem(LOCAL_CACHE_KEY, snap.data().payload);
+              cb(JSON.parse(snap.data().payload));
+            } catch (e) {
+              console.error('Firebase parse error:', e);
+            }
+          }
+        }, (err) => {
+          console.error('Firebase snapshot listener error:', err);
+        });
+      }
+    };
+
+    // --- CONSTANTS & SEED DATA ---
+    const PILLARS = [
+      'SPC Flooring',
+      'CCTV & Security',
+      'Major Renovation',
+      'Tips/Edukasi'
+    ];
+
+    const POA_CATEGORIES = [
+      'Site Visit',
+      'Content Shoot',
+      'Editing',
+      'Admin/Follow-up'
+    ];
+
+    const PIC_OPTIONS = ['Adam', 'Ahza', 'Bersama'];
+
+    const CONTENT_STAGES = [
+      { id: 'idea', label: 'Idea / Skrip', badge: 'bg-slate-100 text-slate-700 border-slate-200', dot: 'bg-slate-400' },
+      { id: 'shot', label: 'Sudah Shoot', badge: 'bg-sky-50 text-sky-700 border-sky-200', dot: 'bg-sky-500' },
+      { id: 'editing', label: 'Tengah Edit', badge: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
+      { id: 'ready', label: 'Ready to Post', badge: 'bg-purple-50 text-purple-700 border-purple-200', dot: 'bg-purple-500' },
+      { id: 'published', label: 'Published', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' }
+    ];
+
+    const LEAD_STATUSES = [
+      { id: 'New Lead', label: 'New Lead', badge: 'bg-blue-50 text-blue-700 border-blue-200' },
+      { id: 'Quotation Sent', label: 'Quotation Sent', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
+      { id: 'Site Visit', label: 'Site Visit', badge: 'bg-purple-50 text-purple-700 border-purple-200' },
+      { id: 'Closed', label: 'Closed', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      { id: 'Lost', label: 'Lost', badge: 'bg-rose-50 text-rose-700 border-rose-200' }
+    ];
+
+    const todayStr = () => new Date().toISOString().split('T')[0];
+    const addDaysStr = (days) => {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toISOString().split('T')[0];
+    };
+
+    const SEED_DATA = {
+      poas: [
+        {
+          id: 'poa-1',
+          title: 'Site visit & shoot B-roll rumah teres Setiawangsa (Ukur SPC)',
+          category: 'Site Visit',
+          pic: 'Bersama',
+          dueDate: todayStr(),
+          priority: 'High',
+          completed: false,
+          notes: 'Bawa tripod 1.8m, laser measure & sample SPC Oak.'
+        },
+        {
+          id: 'poa-2',
+          title: 'Edit 3 video pendek batch TikTok/Reels minggu ini (CapCut)',
+          category: 'Editing',
+          pic: 'Ahza',
+          dueDate: addDaysStr(2),
+          priority: 'High',
+          completed: false,
+          notes: 'Guna hook harga anggaran + CTA komen BAJET.'
+        },
+        {
+          id: 'poa-3',
+          title: 'Follow-up quotation CCTV 8-Channel kilang ringan Gombak',
+          category: 'Admin/Follow-up',
+          pic: 'Adam',
+          dueDate: addDaysStr(1),
+          priority: 'Medium',
+          completed: false,
+          notes: 'Tanya bajet cabling & tarikh pemasangan.'
+        },
+        {
+          id: 'poa-4',
+          title: 'Setup auto-reply DM TikTok untuk keyword PELAN & BAJET',
+          category: 'Admin/Follow-up',
+          pic: 'Adam',
+          dueDate: addDaysStr(-1),
+          priority: 'Low',
+          completed: true,
+          notes: 'Link WhatsApp pre-filled [Ref: ADZA] sudah aktif.'
+        }
+      ],
+      contents: [
+        {
+          id: 'cnt-1',
+          title: 'Kos sebenar pasang SPC Flooring 1,000 sqft tanpa hacking',
+          pillar: 'SPC Flooring',
+          stage: 'ready',
+          shootPic: 'Bersama',
+          editPic: 'Ahza',
+          hook: 'Jangan pecah mozek lama dulu! Tengok beza kos SPC klik-lock ni...',
+          ctaKeyword: 'BAJET',
+          postDate: addDaysStr(1)
+        },
+        {
+          id: 'cnt-2',
+          title: '3 blindspot rumah teres corner lot yang pencuri selalu aim',
+          pillar: 'CCTV & Security',
+          stage: 'editing',
+          shootPic: 'Adam',
+          editPic: 'Ahza',
+          hook: 'Pasang 4 kamera tapi masih tak nampak pagar tepi? Ini silap ramai owner...',
+          ctaKeyword: 'PELAN',
+          postDate: addDaysStr(3)
+        },
+        {
+          id: 'cnt-3',
+          title: 'Checklist sebelum sign kontraktor renovation G5 (Elak kena scam)',
+          pillar: 'Tips/Edukasi',
+          stage: 'idea',
+          shootPic: 'Adam',
+          editPic: 'Adam',
+          hook: 'Sebelum bayar deposit 50%, minta 3 dokumen CIDB ni daripada kontraktor.',
+          ctaKeyword: 'SEMAK',
+          postDate: addDaysStr(5)
+        },
+        {
+          id: 'cnt-4',
+          title: 'Transformasi dapur basah & awning ACP Shah Alam (Before/After)',
+          pillar: 'Major Renovation',
+          stage: 'published',
+          shootPic: 'Bersama',
+          editPic: 'Ahza',
+          hook: 'Bajet bawah RM25k untuk dapur basah + table top konkrit.',
+          ctaKeyword: 'BAJET',
+          postDate: addDaysStr(-2)
+        }
+      ],
+      leads: [
+        {
+          id: 'lead-1',
+          clientName: 'En. Hafiz (Taman Melawati)',
+          phone: '012-3456789',
+          projectType: 'SPC Flooring',
+          refSource: 'ADZA',
+          status: 'Closed',
+          projectValue: 6800,
+          commissionRate: 10,
+          talentPic: 'Bersama',
+          editorPic: 'Ahza',
+          closerPic: 'Adam',
+          notes: 'Ruang tamu + 3 bilik tidur (850 sqft). Deposit 50% diterima.'
+        },
+        {
+          id: 'lead-2',
+          clientName: 'Pn. Suraya (Bukit Jelutong)',
+          phone: '019-8765432',
+          projectType: 'Major Renovation',
+          refSource: 'ADZA',
+          status: 'Quotation Sent',
+          projectValue: 38000,
+          commissionRate: 8,
+          talentPic: 'Bersama',
+          editorPic: 'Ahza',
+          closerPic: 'Adam',
+          notes: 'Extend dapur belakang + plaster ceiling. Tunggu approval suami.'
+        },
+        {
+          id: 'lead-3',
+          clientName: 'Klinik Dr. Amir (Gombak)',
+          phone: '017-2233445',
+          projectType: 'CCTV & Security',
+          refSource: 'PERSONAL',
+          status: 'Closed',
+          projectValue: 4500,
+          commissionRate: 10,
+          talentPic: 'Adam',
+          editorPic: 'Adam',
+          closerPic: 'Adam',
+          notes: 'Referral kawan universiti. 8 camera Hikvision + access door.'
+        }
+      ]
+    };
+
+    // --- HELPER FUNCTIONS ---
+    const formatRM = (num) => {
+      const val = Number(num) || 0;
+      return 'RM ' + val.toLocaleString('en-MY', {
+        minimumFractionDigits: val % 1 === 0 ? 0 : 2,
+        maximumFractionDigits: 2
+      });
+    };
+
+    const calculateSplit = (lead) => {
+      const value = Number(lead.projectValue) || 0;
+      const rate = Number(lead.commissionRate) || 0;
+      const pool = value * (rate / 100);
+
+      if (lead.refSource === 'PERSONAL') {
+        const isAdam = lead.closerPic === 'Adam';
+        return {
+          pool,
+          adam: isAdam ? pool : 0,
+          ahza: isAdam ? 0 : pool,
+          breakdown: `100% Personal Ref (${lead.closerPic})`
+        };
+      }
+
+      const prodShare = pool * 0.25;
+      const editShare = pool * 0.25;
+      const closeShare = pool * 0.50;
+
+      let adam = 0;
+      let ahza = 0;
+
+      if (lead.talentPic === 'Adam') adam += prodShare;
+      else if (lead.talentPic === 'Ahza') ahza += prodShare;
+      else {
+        adam += prodShare / 2;
+        ahza += prodShare / 2;
+      }
+
+      if (lead.editorPic === 'Adam') adam += editShare;
+      else if (lead.editorPic === 'Ahza') ahza += editShare;
+      else {
+        adam += editShare / 2;
+        ahza += editShare / 2;
+      }
+
+      if (lead.closerPic === 'Adam') adam += closeShare;
+      else if (lead.closerPic === 'Ahza') ahza += closeShare;
+      else {
+        adam += closeShare / 2;
+        ahza += closeShare / 2;
+      }
+
+      return {
+        pool,
+        adam,
+        ahza,
+        breakdown: `25% Prod (${lead.talentPic}) • 25% Edit (${lead.editorPic}) • 50% Close (${lead.closerPic})`
+      };
+    };
+
+    // --- ICONS (INLINE SVG) ---
+    const Icon = ({ name, className = 'w-4 h-4' }) => {
+      const icons = {
+        dashboard: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />,
+        poa: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />,
+        video: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />,
+        leads: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />,
+        plus: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />,
+        copy: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />,
+        check: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />,
+        trash: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />,
+        edit: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />,
+        download: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />,
+        upload: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />,
+        cloud: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />,
+        close: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />,
+        arrowRight: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />,
+        building: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+      };
+      return (
+        <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          {icons[name] || null}
+        </svg>
+      );
+    };
+
+    // --- MAIN APPLICATION ---
+    function App() {
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [data, setData] = useState(SEED_DATA);
+      const [isLoaded, setIsLoaded] = useState(false);
+      const [syncStatus, setSyncStatus] = useState('Connecting...');
+      const [toast, setToast] = useState(null);
+
+      // Filters
+      const [poaPicFilter, setPoaPicFilter] = useState('Semua');
+      const [poaStatusFilter, setPoaStatusFilter] = useState('Pending');
+      const [contentPillarFilter, setContentPillarFilter] = useState('Semua');
+      const [leadStatusFilter, setLeadStatusFilter] = useState('Semua');
+
+      // Modals
+      const [poaModal, setPoaModal] = useState({ open: false, item: null });
+      const [contentModal, setContentModal] = useState({ open: false, item: null });
+      const [leadModal, setLeadModal] = useState({ open: false, item: null });
+      const [dataMenuOpen, setDataMenuOpen] = useState(false);
+
+      const fileInputRef = useRef(null);
+
+      const showToast = (msg, type = 'success') => {
+        setToast({ msg, type });
+        setTimeout(() => setToast(null), 3200);
+      };
+
+      // Initial Load & Live Firebase Subscription
+      useEffect(() => {
+        let mounted = true;
+        let unsubscribe = () => {};
+
+        (async () => {
+          const saved = await db.get();
+          if (mounted) {
+            if (saved && saved.poas && saved.contents && saved.leads) {
+              setData(saved);
+              setSyncStatus('Firebase Live');
+            } else {
+              await db.set(SEED_DATA);
+              setSyncStatus('Firebase Live');
+            }
+            setIsLoaded(true);
+
+            unsubscribe = db.subscribe((incoming) => {
+              if (mounted && incoming && incoming.poas && incoming.contents && incoming.leads) {
+                setData(incoming);
+                setSyncStatus('Firebase Live');
+              }
+            });
+          }
+        })();
+
+        return () => {
+          mounted = false;
+          unsubscribe();
+        };
+      }, []);
+
+      // Persist changes to Firebase
+      const updateData = async (updater) => {
+        setData((prev) => {
+          const next = typeof updater === 'function' ? updater(prev) : updater;
+          setSyncStatus('Syncing...');
+          db.set(next).then(() => {
+            setSyncStatus('Firebase Live');
+          });
+          return next;
+        });
+      };
+
+      // --- AGGREGATED METRICS ---
+      const metrics = useMemo(() => {
+        const closedLeads = data.leads.filter((l) => l.status === 'Closed');
+        const activeLeads = data.leads.filter((l) => l.status !== 'Closed' && l.status !== 'Lost');
+
+        const totalClosedValue = closedLeads.reduce((sum, l) => sum + (Number(l.projectValue) || 0), 0);
+        const pipelineValue = activeLeads.reduce((sum, l) => sum + (Number(l.projectValue) || 0), 0);
+
+        let totalCommission = 0;
+        let adamEarned = 0;
+        let ahzaEarned = 0;
+
+        closedLeads.forEach((lead) => {
+          const split = calculateSplit(lead);
+          totalCommission += split.pool;
+          adamEarned += split.adam;
+          ahzaEarned += split.ahza;
+        });
+
+        let projectedPool = 0;
+        activeLeads.forEach((lead) => {
+          projectedPool += calculateSplit(lead).pool;
+        });
+
+        const pendingPoas = data.poas.filter((p) => !p.completed);
+        const readyVideos = data.contents.filter((c) => c.stage === 'ready');
+        const editingVideos = data.contents.filter((c) => c.stage === 'editing' || c.stage === 'shot');
+        const publishedVideos = data.contents.filter((c) => c.stage === 'published');
+
+        return {
+          closedCount: closedLeads.length,
+          activeLeadCount: activeLeads.length,
+          totalClosedValue,
+          pipelineValue,
+          totalCommission,
+          adamEarned,
+          ahzaEarned,
+          projectedPool,
+          pendingPoas,
+          readyVideos,
+          editingVideos,
+          publishedVideos
+        };
+      }, [data]);
+
+      // --- WHATSAPP SUMMARY COPY ---
+      const copyWhatsAppReport = () => {
+        const dateLabel = new Date().toLocaleDateString('ms-MY', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric'
+        });
+
+        const topPoas = metrics.pendingPoas.slice(0, 4).map((p) => `• [${p.pic}] ${p.title} (${p.dueDate})`).join('\n');
+        const readyList = metrics.readyVideos.map((c) => `• ${c.title} [CTA: ${c.ctaKeyword}]`).join('\n');
+
+        const text = `*LAPORAN KEMAS KINI — ADZA CONSTEX HUB*
+Tarikh: ${dateLabel}
+Operasi: Constex Builders (M) Sdn Bhd
+
+*1. PRESTASI JUALAN & KOMISEN (CLOSED)*
+• Projek Closed: ${metrics.closedCount} projek (${formatRM(metrics.totalClosedValue)})
+• Jumlah Pool Komisen: ${formatRM(metrics.totalCommission)}
+• Bahagian Adam: ${formatRM(metrics.adamEarned)}
+• Bahagian Ahza: ${formatRM(metrics.ahzaEarned)}
+• Pipeline Aktif: ${metrics.activeLeadCount} leads (${formatRM(metrics.pipelineValue)})
+
+*2. MEDIA PIPELINE (TIKTOK / IG)*
+• Ready to Post: ${metrics.readyVideos.length} video
+• Dalam Produksi/Edit: ${metrics.editingVideos.length} video
+• Published: ${metrics.publishedVideos.length} video
+${readyList ? '\n*Video Sedia Upload:*\n' + readyList : ''}
+
+*3. FOKUS POA TERDEKAT (${metrics.pendingPoas.length} Pending)*
+${topPoas || '• Semua tugasan selesai!'}
+
+_Dijana dari Adza Constex Hub_`;
+
+        navigator.clipboard.writeText(text).then(() => {
+          showToast('Laporan WhatsApp disalin ke clipboard!');
+        }).catch(() => {
+          showToast('Gagal menyalin laporan.', 'error');
+        });
+      };
+
+      // --- EXPORT / IMPORT ---
+      const exportJSON = () => {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `adza-constex-backup-${todayStr()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setDataMenuOpen(false);
+        showToast('Backup JSON berjaya dimuat turun.');
+      };
+
+      const exportLeadsCSV = () => {
+        const headers = ['Client', 'Phone', 'Category', 'Ref Source', 'Status', 'Project Value (RM)', 'Comm %', 'Total Pool (RM)', 'Adam (RM)', 'Ahza (RM)', 'Notes'];
+        const rows = data.leads.map((l) => {
+          const s = calculateSplit(l);
+          return [
+            `"${(l.clientName || '').replace(/"/g, '""')}"`,
+            `"${l.phone || ''}"`,
+            `"${l.projectType || ''}"`,
+            l.refSource,
+            l.status,
+            l.projectValue,
+            l.commissionRate,
+            s.pool.toFixed(2),
+            s.adam.toFixed(2),
+            s.ahza.toFixed(2),
+            `"${(l.notes || '').replace(/"/g, '""')}"`
+          ].join(',');
+        });
+        const csv = [headers.join(','), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `constex-leads-commission-${todayStr()}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setDataMenuOpen(false);
+        showToast('CSV Leads & Komisen dieksport.');
+      };
+
+      const handleImportJSON = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            if (parsed.poas && parsed.contents && parsed.leads) {
+              updateData(parsed);
+              showToast('Data berjaya dipulihkan daripada fail!');
+            } else {
+              showToast('Format fail JSON tidak sah.', 'error');
+            }
+          } catch (err) {
+            showToast('Ralat membaca fail JSON.', 'error');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+        setDataMenuOpen(false);
+      };
+
+      const resetToDemo = () => {
+        if (window.confirm('Tetapkan semula semua rekod kepada data contoh asal?')) {
+          updateData(SEED_DATA);
+          setDataMenuOpen(false);
+          showToast('Data ditetapkan semula ke contoh asal.');
+        }
+      };
+
+      // --- CRUD HANDLERS ---
+      const savePoa = (item) => {
+        updateData((prev) => {
+          const exists = prev.poas.some((p) => p.id === item.id);
+          return {
+            ...prev,
+            poas: exists
+              ? prev.poas.map((p) => (p.id === item.id ? item : p))
+              : [{ ...item, id: 'poa-' + Date.now() }, ...prev.poas]
+          };
+        });
+        setPoaModal({ open: false, item: null });
+        showToast('Tugasan POA disimpan.');
+      };
+
+      const togglePoaComplete = (id) => {
+        updateData((prev) => ({
+          ...prev,
+          poas: prev.poas.map((p) => (p.id === id ? { ...p, completed: !p.completed } : p))
+        }));
+      };
+
+      const deletePoa = (id) => {
+        updateData((prev) => ({
+          ...prev,
+          poas: prev.poas.filter((p) => p.id !== id)
+        }));
+        showToast('Tugasan dipadam.');
+      };
+
+      const saveContent = (item) => {
+        updateData((prev) => {
+          const exists = prev.contents.some((c) => c.id === item.id);
+          return {
+            ...prev,
+            contents: exists
+              ? prev.contents.map((c) => (c.id === item.id ? item : c))
+              : [{ ...item, id: 'cnt-' + Date.now() }, ...prev.contents]
+          };
+        });
+        setContentModal({ open: false, item: null });
+        showToast('Rekod kandungan dikemas kini.');
+      };
+
+      const moveContentStage = (id, direction) => {
+        updateData((prev) => ({
+          ...prev,
+          contents: prev.contents.map((c) => {
+            if (c.id !== id) return c;
+            const idx = CONTENT_STAGES.findIndex((s) => s.id === c.stage);
+            const nextIdx = Math.max(0, Math.min(CONTENT_STAGES.length - 1, idx + direction));
+            return { ...c, stage: CONTENT_STAGES[nextIdx].id };
+          })
+        }));
+      };
+
+      const deleteContent = (id) => {
+        updateData((prev) => ({
+          ...prev,
+          contents: prev.contents.filter((c) => c.id !== id)
+        }));
+        showToast('Idea video dipadam.');
+      };
+
+      const saveLead = (item) => {
+        updateData((prev) => {
+          const exists = prev.leads.some((l) => l.id === item.id);
+          return {
+            ...prev,
+            leads: exists
+              ? prev.leads.map((l) => (l.id === item.id ? item : l))
+              : [{ ...item, id: 'lead-' + Date.now() }, ...prev.leads]
+          };
+        });
+        setLeadModal({ open: false, item: null });
+        showToast('Lead & pengiraan komisen disimpan.');
+      };
+
+      const updateLeadStatus = (id, status) => {
+        updateData((prev) => ({
+          ...prev,
+          leads: prev.leads.map((l) => (l.id === id ? { ...l, status } : l))
+        }));
+        if (status === 'Closed') {
+          showToast('Tahniah! Deal Closed — komisen dikira dalam dashboard.');
+        }
+      };
+
+      const deleteLead = (id) => {
+        updateData((prev) => ({
+          ...prev,
+          leads: prev.leads.filter((l) => l.id !== id)
+        }));
+        showToast('Rekod lead dipadam.');
+      };
+
+      if (!isLoaded) {
+        return (
+          <div className="min-h-screen flex items-center justify-center bg-slate-900 text-white">
+            <div className="text-center space-y-3">
+              <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
+              <p className="text-sm font-medium text-slate-300">Menyambung ke Adza Constex Cloud...</p>
+            </div>
+          </div>
+        );
+      }
+
+      // Filtered lists
+      const filteredPoas = data.poas
+        .filter((p) => (poaPicFilter === 'Semua' ? true : p.pic === poaPicFilter))
+        .filter((p) => {
+          if (poaStatusFilter === 'Pending') return !p.completed;
+          if (poaStatusFilter === 'Selesai') return p.completed;
+          return true;
+        })
+        .sort((a, b) => {
+          if (a.completed !== b.completed) return a.completed ? 1 : -1;
+          return (a.dueDate || '').localeCompare(b.dueDate || '');
+        });
+
+      const filteredContents = data.contents.filter((c) =>
+        contentPillarFilter === 'Semua' ? true : c.pillar === contentPillarFilter
+      );
+
+      const filteredLeads = data.leads.filter((l) =>
+        leadStatusFilter === 'Semua' ? true : l.status === leadStatusFilter
+      );
+
+      return (
+        <div className="min-h-screen flex flex-col pb-20 md:pb-8">
+          {/* TOP HEADER */}
+          <header className="bg-slate-900 text-white sticky top-0 z-30 border-b border-slate-800 shadow-sm">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-amber-500 text-slate-950 font-extrabold flex items-center justify-center text-lg shadow-inner">
+                  AC
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h1 className="font-bold text-base sm:text-lg tracking-tight leading-none">
+                      Adza Constex Hub
+                    </h1>
+                    <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-950 text-emerald-300 border border-emerald-800">
+                      <span className={`w-1.5 h-1.5 rounded-full ${syncStatus === 'Firebase Live' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`}></span>
+                      {syncStatus}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Constex Builders (M) Sdn Bhd • Adam & Ahza
+                  </p>
+                </div>
+              </div>
+
+              {/* DESKTOP NAV */}
+              <nav className="hidden md:flex items-center bg-slate-800/80 p-1 rounded-xl border border-slate-700/70">
+                {[
+                  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+                  { id: 'poa', label: 'POA & Operasi', icon: 'poa', count: metrics.pendingPoas.length },
+                  { id: 'media', label: 'Media Pipeline', icon: 'video', count: metrics.readyVideos.length },
+                  { id: 'leads', label: 'Leads & Komisen', icon: 'leads', count: metrics.activeLeadCount }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all ${
+                      activeTab === tab.id
+                        ? 'bg-amber-500 text-slate-950 shadow-sm'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                    }`}
+                  >
+                    <Icon name={tab.icon} className="w-4 h-4" />
+                    <span>{tab.label}</span>
+                    {tab.count > 0 && (
+                      <span
+                        className={`text-[11px] px-1.5 py-0.2 rounded-full font-mono-num ${
+                          activeTab === tab.id
+                            ? 'bg-slate-950/20 text-slate-950'
+                            : 'bg-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </nav>
+
+              {/* ACTIONS */}
+              <div className="flex items-center gap-2 relative">
+                <button
+                  onClick={copyWhatsAppReport}
+                  className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-lg transition shadow-sm"
+                  title="Salin ringkasan untuk group WhatsApp"
+                >
+                  <Icon name="copy" className="w-4 h-4" />
+                  <span className="hidden sm:inline">Salin Laporan WA</span>
+                  <span className="sm:hidden">WA</span>
+                </button>
+
+                <div className="relative">
+                  <button
+                    onClick={() => setDataMenuOpen((o) => !o)}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+                    title="Backup, Eksport CSV & Tetapan Data"
+                  >
+                    <Icon name="download" className="w-4 h-4" />
+                  </button>
+
+                  {dataMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setDataMenuOpen(false)}></div>
+                      <div className="absolute right-0 mt-2 w-60 bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 text-sm">
+                        <div className="px-3 py-2 border-b border-slate-100">
+                          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                            Sync & Backup Data
+                          </p>
+                          <p className="text-[11px] text-emerald-600 mt-0.5 font-medium">
+                            Cloud: adzaconstex-hub (Aktif)
+                          </p>
+                        </div>
+                        <button
+                          onClick={exportLeadsCSV}
+                          className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2.5 font-medium"
+                        >
+                          <Icon name="download" className="w-4 h-4 text-emerald-600" />
+                          Eksport Leads & Komisen (.CSV)
+                        </button>
+                        <button
+                          onClick={exportJSON}
+                          className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2.5 font-medium"
+                        >
+                          <Icon name="download" className="w-4 h-4 text-slate-600" />
+                          Muat Turun Backup Penuh (.JSON)
+                        </button>
+                        <button
+                          onClick={() => fileInputRef.current?.click()}
+                          className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2.5 font-medium"
+                        >
+                          <Icon name="upload" className="w-4 h-4 text-amber-600" />
+                          Pulihkan Backup (.JSON)
+                        </button>
+                        <div className="border-t border-slate-100 my-1"></div>
+                        <button
+                          onClick={resetToDemo}
+                          className="w-full text-left px-3.5 py-2 hover:bg-rose-50 text-rose-600 flex items-center gap-2.5 font-medium text-xs"
+                        >
+                          <Icon name="trash" className="w-3.5 h-3.5" />
+                          Reset ke Data Contoh Asal
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json"
+                  onChange={handleImportJSON}
+                  className="hidden"
+                />
+              </div>
+            </div>
+          </header>
+
+          {/* TOAST NOTIFICATION */}
+          {toast && (
+            <div className="fixed bottom-20 md:bottom-6 right-4 z-50 animate-bounce">
+              <div
+                className={`px-4 py-2.5 rounded-xl shadow-lg text-sm font-semibold flex items-center gap-2 text-white ${
+                  toast.type === 'error' ? 'bg-rose-600' : 'bg-slate-900 border border-slate-700'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                {toast.msg}
+              </div>
+            </div>
+          )}
+
+          {/* MAIN WORKSPACE */}
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6">
+            {/* ==================== TAB 1: DASHBOARD ==================== */}
+            {activeTab === 'dashboard' && (
+              <div className="space-y-6">
+                {/* KPI TOP CARDS */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        Jualan Closed
+                      </span>
+                      <span className="px-2 py-0.5 text-xs font-semibold rounded-md bg-emerald-50 text-emerald-700">
+                        {metrics.closedCount} Projek
+                      </span>
+                    </div>
+                    <p className="text-2xl font-extrabold text-slate-900 mt-2 font-mono-num">
+                      {formatRM(metrics.totalClosedValue)}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Pipeline aktif: <span className="font-semibold text-slate-700">{formatRM(metrics.pipelineValue)}</span>
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-900 text-white rounded-2xl p-5 border border-slate-800 shadow-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                        Pool Komisen (Closed)
+                      </span>
+                      <span className="px-2 py-0.5 text-xs font-semibold rounded-md bg-amber-500/20 text-amber-300">
+                        25 / 25 / 50
+                      </span>
+                    </div>
+                    <p className="text-2xl font-extrabold text-white mt-2 font-mono-num">
+                      {formatRM(metrics.totalCommission)}
+                    </p>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Potensi pipeline: <span className="text-amber-300 font-semibold">+{formatRM(metrics.projectedPool)}</span>
+                    </p>
+                  </div>
+
+                  <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        Agihan Bersih Partner
+                      </span>
+                      <span className="text-xs font-semibold text-slate-500">Closed Sahaja</span>
+                    </div>
+                    <div className="mt-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-semibold text-slate-700 flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-blue-600"></span> Adam
+                        </span>
+                        <span className="text-base font-extrabold text-slate-900 font-mono-num">
+                          {formatRM(metrics.adamEarned)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-semibold text-slate-700 flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-amber-500"></span> Ahza
+                        </span>
+                        <span className="text-base font-extrabold text-slate-900 font-mono-num">
+                          {formatRM(metrics.ahzaEarned)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        Status Operasi
+                      </span>
+                      <span className="px-2 py-0.5 text-xs font-semibold rounded-md bg-purple-50 text-purple-700">
+                        {metrics.readyVideos.length} Ready Post
+                      </span>
+                    </div>
+                    <p className="text-2xl font-extrabold text-slate-900 mt-2 font-mono-num">
+                      {metrics.pendingPoas.length} <span className="text-sm font-semibold text-slate-500">Tugasan POA</span>
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {metrics.editingVideos.length} video sedang shoot/edit
+                    </p>
+                  </div>
+                </div>
+
+                {/* QUICK ACTIONS BAR */}
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-lg bg-amber-50 text-amber-600">
+                      <Icon name="building" className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">Tindakan Pantas (Quick Add)</h2>
+                      <p className="text-xs text-slate-500">Rekod terus selepas site visit, sesi shoot atau masuk DM baru</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => setPoaModal({ open: true, item: null })}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 transition"
+                    >
+                      <Icon name="plus" className="w-3.5 h-3.5 text-amber-400" /> Tugasan POA
+                    </button>
+                    <button
+                      onClick={() => setContentModal({ open: true, item: null })}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-800 hover:bg-slate-200 transition"
+                    >
+                      <Icon name="plus" className="w-3.5 h-3.5 text-sky-600" /> Idea Video
+                    </button>
+                    <button
+                      onClick={() => setLeadModal({ open: true, item: null })}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition"
+                    >
+                      <Icon name="plus" className="w-3.5 h-3.5" /> Lead Prospek
+                    </button>
+                  </div>
+                </div>
+
+                {/* TWO-COLUMN OVERVIEW */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* PRIORITY POA */}
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                      <div>
+                        <h3 className="font-bold text-slate-900 text-sm">Fokus POA Terdekat</h3>
+                        <p className="text-xs text-slate-500">Tugasan belum selesai mengikut tarikh akhir</p>
+                      </div>
+                      <button
+                        onClick={() => setActiveTab('poa')}
+                        className="text-xs font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1"
+                      >
+                        Lihat Semua <Icon name="arrowRight" className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {metrics.pendingPoas.slice(0, 5).map((poa) => {
+                        const isOverdue = poa.dueDate && poa.dueDate < todayStr();
+                        return (
+                          <div key={poa.id} className="px-5 py-3.5 flex items-start gap-3 hover:bg-slate-50/70">
+                            <input
+                              type="checkbox"
+                              checked={poa.completed}
+                              onChange={() => togglePoaComplete(poa.id)}
+                              className="mt-1 w-4 h-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-semibold text-slate-800 truncate">{poa.title}</p>
+                              <div className="flex flex-wrap items-center gap-2 mt-1">
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                                  {poa.pic}
+                                </span>
+                                <span className="text-[11px] text-slate-500">{poa.category}</span>
+                                <span
+                                  className={`text-[11px] font-mono-num ${
+                                    isOverdue ? 'text-rose-600 font-bold' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {isOverdue ? `Lewat (${poa.dueDate})` : poa.dueDate}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {metrics.pendingPoas.length === 0 && (
+                        <div className="p-8 text-center text-sm text-slate-400">
+                          Semua tugasan POA telah selesai. Terbaik!
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* READY TO POST & ACTIVE LEADS */}
+                  <div className="space-y-6">
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                      <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                        <div>
+                          <h3 className="font-bold text-slate-900 text-sm">Video Sedia Untuk Upload</h3>
+                          <p className="text-xs text-slate-500">Pastikan CTA keyword & link bio aktif sebelum post</p>
+                        </div>
+                        <button
+                          onClick={() => setActiveTab('media')}
+                          className="text-xs font-bold text-amber-600 hover:text-amber-700 flex items-center gap-1"
+                        >
+                          Pipeline <Icon name="arrowRight" className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        {metrics.readyVideos.map((vid) => (
+                          <div key={vid.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-800 truncate">{vid.title}</p>
+                              <div className="flex items-center gap-2 mt-1">
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700">
+                                  {vid.pillar}
+                                </span>
+                                <span className="text-[11px] text-slate-500">
+                                  CTA: <strong className="text-slate-700">{vid.ctaKeyword}</strong>
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => moveContentStage(vid.id, 1)}
+                              className="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition"
+                            >
+                              Mark Published
+                            </button>
+                          </div>
+                        ))}
+                        {metrics.readyVideos.length === 0 && (
+                          <div className="p-6 text-center text-sm text-slate-400">
+                            Tiada video berstatus "Ready to Post" buat masa ini.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* COMMISSION RULE REMINDER CARD */}
+                    <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
+                        Formula Agihan Komisen Adza Constex
+                      </h4>
+                      <div className="grid grid-cols-3 gap-2 mt-2.5 text-center">
+                        <div className="bg-white rounded-xl p-2.5 border border-amber-200/70">
+                          <p className="text-base font-extrabold text-slate-900 font-mono-num">25%</p>
+                          <p className="text-[11px] font-semibold text-slate-600">Produksi / Talent</p>
+                          <p className="text-[10px] text-slate-400">12.5% jika shoot bersama</p>
+                        </div>
+                        <div className="bg-white rounded-xl p-2.5 border border-amber-200/70">
+                          <p className="text-base font-extrabold text-slate-900 font-mono-num">25%</p>
+                          <p className="text-[11px] font-semibold text-slate-600">Post-Prod / Edit</p>
+                          <p className="text-[10px] text-slate-400">CapCut, hook & audio</p>
+                        </div>
+                        <div className="bg-white rounded-xl p-2.5 border border-amber-200/70">
+                          <p className="text-base font-extrabold text-slate-900 font-mono-num">50%</p>
+                          <p className="text-[11px] font-semibold text-slate-600">Sales / Closing</p>
+                          <p className="text-[10px] text-slate-400">Site visit, quote & close</p>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-amber-800 mt-2.5">
+                        *Lead bertanda <strong>[Ref: PERSONAL]</strong> (kenalan peribadi bukan dari akaun Adza Constex) diberikan <strong>100%</strong> kepada PIC yang menutup jualan.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== TAB 2: POA & OPERASI ==================== */}
+            {activeTab === 'poa' && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-slate-900">Plan of Action (POA) & Operasi</h2>
+                    <p className="text-xs text-slate-500">
+                      Agihan tugasan site visit, penggambaran, editing dan susulan klien
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setPoaModal({ open: true, item: null })}
+                    className="inline-flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold px-4 py-2.5 rounded-xl shadow-sm transition"
+                  >
+                    <Icon name="plus" className="w-4 h-4 text-amber-400" /> Tambah Tugasan POA
+                  </button>
+                </div>
+
+                {/* FILTER BAR */}
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-400 mr-1">PIC:</span>
+                    {['Semua', ...PIC_OPTIONS].map((pic) => (
+                      <button
+                        key={pic}
+                        onClick={() => setPoaPicFilter(pic)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          poaPicFilter === pic
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {pic}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {['Pending', 'Selesai', 'Semua'].map((st) => (
+                      <button
+                        key={st}
+                        onClick={() => setPoaStatusFilter(st)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          poaStatusFilter === st
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* POA LIST */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {filteredPoas.map((poa) => {
+                    const isOverdue = !poa.completed && poa.dueDate && poa.dueDate < todayStr();
+                    const priorityColor =
+                      poa.priority === 'High'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : poa.priority === 'Medium'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200';
+
+                    return (
+                      <div
+                        key={poa.id}
+                        className={`bg-white rounded-2xl p-4 border transition shadow-sm flex flex-col justify-between gap-3 ${
+                          poa.completed ? 'border-slate-200 opacity-65' : 'border-slate-200 hover:border-amber-300'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <input
+                            type="checkbox"
+                            checked={poa.completed}
+                            onChange={() => togglePoaComplete(poa.id)}
+                            className="mt-1 w-5 h-5 rounded-md border-slate-300 text-amber-500 focus:ring-amber-500 cursor-pointer"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-900 text-white">
+                                {poa.pic}
+                              </span>
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-100">
+                                {poa.category}
+                              </span>
+                              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${priorityColor}`}>
+                                {poa.priority}
+                              </span>
+                            </div>
+                            <h3
+                              className={`text-sm font-bold text-slate-900 ${
+                                poa.completed ? 'line-through text-slate-400' : ''
+                              }`}
+                            >
+                              {poa.title}
+                            </h3>
+                            {poa.notes && <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{poa.notes}</p>}
+                          </div>
+                        </div>
+
+                        <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                          <span
+                            className={`font-mono-num font-semibold ${
+                              isOverdue ? 'text-rose-600' : 'text-slate-500'
+                            }`}
+                          >
+                            Tarikh: {poa.dueDate || '-'} {isOverdue ? '(Lewat)' : ''}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => setPoaModal({ open: true, item: poa })}
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                              title="Edit"
+                            >
+                              <Icon name="edit" className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => deletePoa(poa.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              title="Padam"
+                            >
+                              <Icon name="trash" className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {filteredPoas.length === 0 && (
+                  <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
+                    <p className="text-sm font-semibold text-slate-600">Tiada tugasan POA sepadan dengan penapis ini.</p>
+                    <button
+                      onClick={() => {
+                        setPoaPicFilter('Semua');
+                        setPoaStatusFilter('Semua');
+                      }}
+                      className="mt-2 text-xs font-bold text-amber-600 hover:underline"
+                    >
+                      Reset Penapis
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ==================== TAB 3: MEDIA PIPELINE ==================== */}
+            {activeTab === 'media' && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-slate-900">Media & Content Pipeline</h2>
+                    <p className="text-xs text-slate-500">
+                      Aliran kerja video pendek Adza Constex (Idea → Shoot → Edit → Ready → Published)
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setContentModal({ open: true, item: null })}
+                    className="inline-flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold px-4 py-2.5 rounded-xl shadow-sm transition"
+                  >
+                    <Icon name="plus" className="w-4 h-4 text-amber-400" /> Idea Video Baru
+                  </button>
+                </div>
+
+                {/* PILLAR FILTER */}
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-bold text-slate-400 mr-1">Pillar:</span>
+                  {['Semua', ...PILLARS].map((pillar) => (
+                    <button
+                      key={pillar}
+                      onClick={() => setContentPillarFilter(pillar)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        contentPillarFilter === pillar
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {pillar}
+                    </button>
+                  ))}
+                </div>
+
+                {/* KANBAN / STAGE COLUMNS */}
+                <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4 items-start">
+                  {CONTENT_STAGES.map((stage, stageIdx) => {
+                    const items = filteredContents.filter((c) => c.stage === stage.id);
+                    return (
+                      <div key={stage.id} className="bg-slate-100/80 rounded-2xl p-3 border border-slate-200/80">
+                        <div className="flex items-center justify-between px-1 mb-3">
+                          <div className="flex items-center gap-2">
+                            <span className={`w-2.5 h-2.5 rounded-full ${stage.dot}`}></span>
+                            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                              {stage.label}
+                            </h3>
+                          </div>
+                          <span className="text-xs font-bold font-mono-num bg-white px-2 py-0.5 rounded-full text-slate-600 border border-slate-200">
+                            {items.length}
+                          </span>
+                        </div>
+
+                        <div className="space-y-3">
+                          {items.map((vid) => (
+                            <div
+                              key={vid.id}
+                              className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm hover:border-amber-300 transition space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                                  {vid.pillar}
+                                </span>
+                                {vid.ctaKeyword && (
+                                  <span className="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                    DM: {vid.ctaKeyword}
+                                  </span>
+                                )}
+                              </div>
+
+                              <h4 className="text-sm font-bold text-slate-900 leading-snug">{vid.title}</h4>
+
+                              {vid.hook && (
+                                <p className="text-[11px] text-slate-500 italic bg-slate-50 p-2 rounded-lg border border-slate-100">
+                                  "{vid.hook}"
+                                </p>
+                              )}
+
+                              <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
+                                <span>
+                                  Shoot: <strong className="text-slate-700">{vid.shootPic}</strong>
+                                </span>
+                                <span>
+                                  Edit: <strong className="text-slate-700">{vid.editPic}</strong>
+                                </span>
+                              </div>
+
+                              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    onClick={() => setContentModal({ open: true, item: vid })}
+                                    className="p-1 rounded text-slate-400 hover:text-slate-800 hover:bg-slate-100"
+                                    title="Edit"
+                                  >
+                                    <Icon name="edit" className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    onClick={() => deleteContent(vid.id)}
+                                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                    title="Padam"
+                                  >
+                                    <Icon name="trash" className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+
+                                <div className="flex items-center gap-1">
+                                  {stageIdx > 0 && (
+                                    <button
+                                      onClick={() => moveContentStage(vid.id, -1)}
+                                      className="px-2 py-1 rounded text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                      title="Undur peringkat"
+                                    >
+                                      ←
+                                    </button>
+                                  )}
+                                  {stageIdx < CONTENT_STAGES.length - 1 && (
+                                    <button
+                                      onClick={() => moveContentStage(vid.id, 1)}
+                                      className="px-2 py-1 rounded text-[11px] font-bold bg-slate-900 text-white hover:bg-slate-800"
+                                      title="Majukan peringkat"
+                                    >
+                                      Next →
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+
+                          {items.length === 0 && (
+                            <div className="py-6 text-center text-xs text-slate-400 border border-dashed border-slate-300 rounded-xl">
+                              Kosong
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* ==================== TAB 4: LEADS & KOMISEN ==================== */}
+            {activeTab === 'leads' && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-slate-900">Lead Tracker & Kalkulator Komisen</h2>
+                    <p className="text-xs text-slate-500">
+                      Jejak prospek [Ref: ADZA] & [Ref: PERSONAL] dengan agihan automatik 25% / 25% / 50%
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setLeadModal({ open: true, item: null })}
+                    className="inline-flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-extrabold px-4 py-2.5 rounded-xl shadow-sm transition"
+                  >
+                    <Icon name="plus" className="w-4 h-4" /> Daftar Lead Baru
+                  </button>
+                </div>
+
+                {/* SUMMARY STRIP */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                    <p className="text-[11px] font-bold uppercase text-slate-400">Komisen Adam (Closed)</p>
+                    <p className="text-xl font-extrabold text-blue-700 font-mono-num mt-1">
+                      {formatRM(metrics.adamEarned)}
+                    </p>
+                  </div>
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                    <p className="text-[11px] font-bold uppercase text-slate-400">Komisen Ahza (Closed)</p>
+                    <p className="text-xl font-extrabold text-amber-600 font-mono-num mt-1">
+                      {formatRM(metrics.ahzaEarned)}
+                    </p>
+                  </div>
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                    <p className="text-[11px] font-bold uppercase text-slate-400">Jumlah Pool Closed</p>
+                    <p className="text-xl font-extrabold text-emerald-700 font-mono-num mt-1">
+                      {formatRM(metrics.totalCommission)}
+                    </p>
+                  </div>
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                    <p className="text-[11px] font-bold uppercase text-slate-400">Potensi Pipeline Aktif</p>
+                    <p className="text-xl font-extrabold text-slate-800 font-mono-num mt-1">
+                      {formatRM(metrics.projectedPool)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* STATUS FILTER */}
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-bold text-slate-400 mr-1">Status:</span>
+                  {['Semua', ...LEAD_STATUSES.map((s) => s.id)].map((st) => (
+                    <button
+                      key={st}
+                      onClick={() => setLeadStatusFilter(st)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        leadStatusFilter === st
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+
+                {/* LEADS CARDS */}
+                <div className="space-y-3">
+                  {filteredLeads.map((lead) => {
+                    const split = calculateSplit(lead);
+                    const statusObj = LEAD_STATUSES.find((s) => s.id === lead.status) || LEAD_STATUSES[0];
+
+                    return (
+                      <div
+                        key={lead.id}
+                        className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm hover:border-slate-300 transition"
+                      >
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                          {/* LEFT: CLIENT INFO */}
+                          <div className="space-y-1.5 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`text-[11px] font-mono-num font-bold px-2 py-0.5 rounded ${
+                                  lead.refSource === 'ADZA'
+                                    ? 'bg-slate-900 text-amber-400'
+                                    : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                }`}
+                              >
+                                [Ref: {lead.refSource}]
+                              </span>
+                              <span className="text-xs font-bold px-2.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                {lead.projectType}
+                              </span>
+                              <select
+                                value={lead.status}
+                                onChange={(e) => updateLeadStatus(lead.id, e.target.value)}
+                                className={`text-xs font-bold px-2.5 py-1 rounded-lg border cursor-pointer focus:outline-none ${statusObj.badge}`}
+                              >
+                                {LEAD_STATUSES.map((st) => (
+                                  <option key={st.id} value={st.id}>
+                                    {st.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex flex-wrap items-baseline gap-x-3">
+                              <h3 className="text-base font-extrabold text-slate-900">{lead.clientName}</h3>
+                              {lead.phone && (
+                                <span className="text-xs font-mono-num text-slate-500">{lead.phone}</span>
+                              )}
+                            </div>
+
+                            {lead.notes && <p className="text-xs text-slate-600">{lead.notes}</p>}
+                            <p className="text-[11px] text-slate-400 pt-0.5">{split.breakdown}</p>
+                          </div>
+
+                          {/* RIGHT: FINANCIAL SPLIT */}
+                          <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 lg:min-w-[390px]">
+                            <div>
+                              <p className="text-[10px] font-bold uppercase text-slate-400">Nilai Projek</p>
+                              <p className="text-sm font-extrabold text-slate-900 font-mono-num">
+                                {formatRM(lead.projectValue)}
+                              </p>
+                              <p className="text-[11px] text-emerald-700 font-semibold font-mono-num">
+                                Pool ({lead.commissionRate}%): {formatRM(split.pool)}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-3 border-l border-slate-200 pl-3">
+                              <div>
+                                <p className="text-[10px] font-bold uppercase text-blue-600">Adam</p>
+                                <p className="text-sm font-extrabold text-slate-900 font-mono-num">
+                                  {formatRM(split.adam)}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-bold uppercase text-amber-600">Ahza</p>
+                                <p className="text-sm font-extrabold text-slate-900 font-mono-num">
+                                  {formatRM(split.ahza)}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={() => setLeadModal({ open: true, item: lead })}
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-white hover:text-slate-900 border border-transparent hover:border-slate-200"
+                                title="Edit Lead"
+                              >
+                                <Icon name="edit" className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => deleteLead(lead.id)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                title="Padam Lead"
+                              >
+                                <Icon name="trash" className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {filteredLeads.length === 0 && (
+                    <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
+                      <p className="text-sm font-semibold text-slate-600">Tiada rekod lead dalam kategori ini.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* MOBILE BOTTOM NAVIGATION */}
+          <nav className="md:hidden fixed bottom-0 inset-x-0 bg-slate-900 text-white border-t border-slate-800 z-30 grid grid-cols-4 h-16">
+            {[
+              { id: 'dashboard', label: 'Utama', icon: 'dashboard' },
+              { id: 'poa', label: 'POA', icon: 'poa', badge: metrics.pendingPoas.length },
+              { id: 'media', label: 'Media', icon: 'video', badge: metrics.readyVideos.length },
+              { id: 'leads', label: 'Komisen', icon: 'leads', badge: metrics.activeLeadCount }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex flex-col items-center justify-center gap-1 relative ${
+                  activeTab === tab.id ? 'text-amber-400' : 'text-slate-400'
+                }`}
+              >
+                <div className="relative">
+                  <Icon name={tab.icon} className="w-5 h-5" />
+                  {tab.badge > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 bg-amber-500 text-slate-950 text-[10px] font-extrabold px-1.5 rounded-full font-mono-num">
+                      {tab.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] font-semibold">{tab.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          {/* ==================== MODALS ==================== */}
+          {poaModal.open && (
+            <PoaFormModal
+              initial={poaModal.item}
+              onClose={() => setPoaModal({ open: false, item: null })}
+              onSave={savePoa}
+            />
+          )}
+
+          {contentModal.open && (
+            <ContentFormModal
+              initial={contentModal.item}
+              onClose={() => setContentModal({ open: false, item: null })}
+              onSave={saveContent}
+            />
+          )}
+
+          {leadModal.open && (
+            <LeadFormModal
+              initial={leadModal.item}
+              onClose={() => setLeadModal({ open: false, item: null })}
+              onSave={saveLead}
+            />
+          )}
+        </div>
+      );
+    }
+
+    // --- MODAL 1: POA FORM ---
+    function PoaFormModal({ initial, onClose, onSave }) {
+      const [form, setForm] = useState(
+        initial || {
+          title: '',
+          category: 'Site Visit',
+          pic: 'Bersama',
+          dueDate: todayStr(),
+          priority: 'High',
+          completed: false,
+          notes: ''
+        }
+      );
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        if (!form.title.trim()) return;
+        onSave(form);
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {initial ? 'Kemaskini Tugasan POA' : 'Tugasan POA Baru'}
+              </h3>
+              <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
+                <Icon name="close" className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Tajuk Tugasan *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Cth: Shoot B-roll pemasangan SPC di Keramat"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Kategori</label>
+                  <select
+                    value={form.category}
+                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {POA_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">PIC Bertanggungjawab</label>
+                  <select
+                    value={form.pic}
+                    onChange={(e) => setForm({ ...form, pic: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {PIC_OPTIONS.map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tarikh Akhir</label>
+                  <input
+                    type="date"
+                    value={form.dueDate}
+                    onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Keutamaan</label>
+                  <select
+                    value={form.priority}
+                    onChange={(e) => setForm({ ...form, priority: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nota / Checklist Peralatan</label>
+                <textarea
+                  rows={2}
+                  placeholder="Cth: Bawa tripod 1.8m, sample katalog & pita ukur"
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl text-sm font-bold bg-slate-900 text-white hover:bg-slate-800"
+                >
+                  Simpan Tugasan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
+    // --- MODAL 2: CONTENT FORM ---
+    function ContentFormModal({ initial, onClose, onSave }) {
+      const [form, setForm] = useState(
+        initial || {
+          title: '',
+          pillar: 'SPC Flooring',
+          stage: 'idea',
+          shootPic: 'Bersama',
+          editPic: 'Ahza',
+          hook: '',
+          ctaKeyword: 'BAJET',
+          postDate: addDaysStr(2)
+        }
+      );
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        if (!form.title.trim()) return;
+        onSave(form);
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {initial ? 'Kemaskini Rekod Video' : 'Idea Video Baru'}
+              </h3>
+              <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
+                <Icon name="close" className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Topik / Tajuk Video *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Cth: Beza SPC 4mm vs 5mm untuk rumah ada anak kecil"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Content Pillar</label>
+                  <select
+                    value={form.pillar}
+                    onChange={(e) => setForm({ ...form, pillar: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {PILLARS.map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Status Produksi</label>
+                  <select
+                    value={form.stage}
+                    onChange={(e) => setForm({ ...form, stage: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {CONTENT_STAGES.map((s) => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">PIC Shoot / Talent</label>
+                  <select
+                    value={form.shootPic}
+                    onChange={(e) => setForm({ ...form, shootPic: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {PIC_OPTIONS.map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">PIC Editing</label>
+                  <select
+                    value={form.editPic}
+                    onChange={(e) => setForm({ ...form, editPic: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {PIC_OPTIONS.map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Hook 3 Saat Pertama</label>
+                <textarea
+                  rows={2}
+                  placeholder="Ayat pembuka untuk tarik perhatian penonton..."
+                  value={form.hook}
+                  onChange={(e) => setForm({ ...form, hook: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">CTA Keyword DM</label>
+                  <input
+                    type="text"
+                    placeholder="BAJET / PELAN"
+                    value={form.ctaKeyword}
+                    onChange={(e) => setForm({ ...form, ctaKeyword: e.target.value.toUpperCase() })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Target Post</label>
+                  <input
+                    type="date"
+                    value={form.postDate}
+                    onChange={(e) => setForm({ ...form, postDate: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl text-sm font-bold bg-slate-900 text-white hover:bg-slate-800"
+                >
+                  Simpan Video
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
+    // --- MODAL 3: LEAD & COMMISSION FORM ---
+    function LeadFormModal({ initial, onClose, onSave }) {
+      const [form, setForm] = useState(
+        initial || {
+          clientName: '',
+          phone: '',
+          projectType: 'SPC Flooring',
+          refSource: 'ADZA',
+          status: 'New Lead',
+          projectValue: 5000,
+          commissionRate: 10,
+          talentPic: 'Bersama',
+          editorPic: 'Ahza',
+          closerPic: 'Adam',
+          notes: ''
+        }
+      );
+
+      const preview = calculateSplit(form);
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        if (!form.clientName.trim()) return;
+        onSave({
+          ...form,
+          projectValue: Number(form.projectValue) || 0,
+          commissionRate: Number(form.commissionRate) || 0
+        });
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-extrabold text-slate-900">
+                {initial ? 'Kemaskini Lead & Komisen' : 'Daftar Lead Prospek Baru'}
+              </h3>
+              <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
+                <Icon name="close" className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Nama Klien & Lokasi *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Cth: En. Azlan (Setia Alam)"
+                    value={form.clientName}
+                    onChange={(e) => setForm({ ...form, clientName: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">No. Telefon</label>
+                  <input
+                    type="text"
+                    placeholder="01X-XXXXXXX"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Skop Projek</label>
+                  <select
+                    value={form.projectType}
+                    onChange={(e) => setForm({ ...form, projectType: e.target.value })}
+                    className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
+                  >
+                    {PILLARS.filter((p) => p !== 'Tips/Edukasi').map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Kod Sumber</label>
+                  <select
+                    value={form.refSource}
+                    onChange={(e) => setForm({ ...form, refSource: e.target.value })}
+                    className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+                  >
+                    <option value="ADZA">[Ref: ADZA]</option>
+                    <option value="PERSONAL">[Ref: PERSONAL]</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Status</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) => setForm({ ...form, status: e.target.value })}
+                    className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+                  >
+                    {LEAD_STATUSES.map((s) => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Anggaran / Nilai Projek (RM)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="100"
+                    value={form.projectValue}
+                    onChange={(e) => setForm({ ...form, projectValue: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Kadar Komisen (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={form.commissionRate}
+                    onChange={(e) => setForm({ ...form, commissionRate: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num font-bold"
+                  />
+                </div>
+              </div>
+
+              {form.refSource === 'ADZA' ? (
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Produksi (25%)</label>
+                    <select
+                      value={form.talentPic}
+                      onChange={(e) => setForm({ ...form, talentPic: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                    >
+                      {PIC_OPTIONS.map((p) => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Editing (25%)</label>
+                    <select
+                      value={form.editorPic}
+                      onChange={(e) => setForm({ ...form, editorPic: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                    >
+                      {PIC_OPTIONS.map((p) => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Closing (50%)</label>
+                    <select
+                      value={form.closerPic}
+                      onChange={(e) => setForm({ ...form, closerPic: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                    >
+                      <option value="Adam">Adam</option>
+                      <option value="Ahza">Ahza</option>
+                      <option value="Bersama">Bersama</option>
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Pemilik Lead Personal (100%)</label>
+                  <select
+                    value={form.closerPic}
+                    onChange={(e) => setForm({ ...form, closerPic: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    <option value="Adam">Adam (100%)</option>
+                    <option value="Ahza">Ahza (100%)</option>
+                  </select>
+                </div>
+              )}
+
+              {/* LIVE COMMISSION PREVIEW */}
+              <div className="bg-slate-900 text-white rounded-xl p-3.5 flex items-center justify-between">
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-amber-400">Pratonton Pool Komisen</p>
+                  <p className="text-base font-extrabold font-mono-num">{formatRM(preview.pool)}</p>
+                </div>
+                <div className="flex gap-4 text-right">
+                  <div>
+                    <p className="text-[10px] text-slate-400">Adam</p>
+                    <p className="text-sm font-bold text-blue-300 font-mono-num">{formatRM(preview.adam)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-slate-400">Ahza</p>
+                    <p className="text-sm font-bold text-amber-300 font-mono-num">{formatRM(preview.ahza)}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nota Rundingan / Saiz Kawasan</label>
+                <textarea
+                  rows={2}
+                  placeholder="Cth: Rumah teres 2 tingkat, minta sebut harga penuh sebelum Jumaat"
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400"
+                >
+                  Simpan Rekod Lead
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
